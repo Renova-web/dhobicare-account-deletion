@@ -1,0 +1,55 @@
+name: Dhobi Care Account Deletion CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate public page
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate HTML entrypoint
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          class Page(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.tags = set()
+                  self.text = []
+              def handle_starttag(self, tag, attrs):
+                  self.tags.add(tag)
+              def handle_data(self, data):
+                  self.text.append(data)
+          html = Path("index.html").read_text(encoding="utf-8")
+          parser = Page()
+          parser.feed(html)
+          parser.close()
+          assert {"html", "head", "body"} <= parser.tags, "Missing document structure"
+          assert "".join(parser.text).strip(), "Empty document"
+          print("Public HTML entrypoint passed")
+          PYCODE
+      - name: Record validated page checksum
+        run: |
+          mkdir -p "$RUNNER_TEMP/dhobi-care-prod-account-deletion"
+          sha256sum index.html > "$RUNNER_TEMP/dhobi-care-prod-account-deletion/checksums.sha256"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/dhobi-care-prod-account-deletion/git-commit.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dhobi-care-prod-account-deletion-${{ github.sha }}
+          path: ${{ runner.temp }}/dhobi-care-prod-account-deletion/
+          retention-days: 7
+          if-no-files-found: error
